@@ -55,10 +55,9 @@ jobs:
       - name: Setup Rust (latest nightly for GPU profile_rustflags)
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          toolchain: nightly
+          toolchain: nightly-2026-12-16
           target: aarch64-linux-android
           components: rust-src
-          profile: minimal
 
       - name: Set nightly as default
         run: rustup default nightly
