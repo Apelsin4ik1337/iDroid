@@ -156,7 +156,7 @@ jobs:
   # ============================================================
   build-macos:
     name: Build macOS components (guest binaries, GPU bundle)
-    runs-on: macos-14  # Xcode 15.4, has iOS 17 SDK
+    runs-on: macos-latest  # Xcode 15.4, has iOS 17 SDK
     timeout-minutes: 60
 
     steps:
