@@ -57,6 +57,10 @@ jobs:
         with:
           toolchain: nightly
           target: aarch64-linux-android
+          components: rust-src
+
+      - name: Set nightly as default
+        run: rustup default nightly
 
       - name: Install system dependencies
         run: |
