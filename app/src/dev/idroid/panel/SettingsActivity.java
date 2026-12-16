@@ -67,7 +67,8 @@ public final class SettingsActivity extends Activity {
     private final BootDiagnostics diagnostics = new BootDiagnostics();
     private AlertDialog crashes;
     private static final int REQUEST_LAN = 37;
-    private static final String LAN = android.Manifest.permission.ACCESS_LOCAL_NETWORK;
+    // ACCESS_LOCAL_NETWORK added in API 29; use string constant for API 8 compatibility
+    private static final String LAN = "android.permission.ACCESS_LOCAL_NETWORK";
     private TextView lanDetail, locationDetail;
     private DisplayManager displayManager;
     private android.content.SharedPreferences panelPrefs;

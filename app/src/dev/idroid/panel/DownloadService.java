@@ -148,9 +148,9 @@ public final class DownloadService extends Service {
         return START_NOT_STICKY;
     }
 
-    // Android 15+ limits background dataSync time. End the service promptly;
+    // Android 15+ (API 35) limits background dataSync time. End the service promptly;
     // the worker retains completed download chunks and releases its locks in finally.
-    @Override
+    // No @Override: method added in API 35; ignored on older versions.
     public void onTimeout(int startId, int fgsType) {
         cancelled = true;
         FirmwareDownload download = running;
