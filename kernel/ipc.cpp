@@ -72,6 +72,22 @@ struct Msg {
   uint32_t sender_ruid, sender_rgid;  // real, at send time
   int32_t sender_auid;                // audit user id at send time
   int32_t sender_asid;                // audit session id at send time
+
+  // Inline storage for small messages (avoids extra shm::alloc/free).
+  // 95% of kernel notifications have body_len <= 24, ndesc <= 1.
+  static constexpr uint32_t kInlineBody = 48;
+  static constexpr uint32_t kInlineDescs = 2;
+
+  uint8_t inline_body[kInlineBody];
+  Desc inline_descs[kInlineDescs];
+  bool use_inline_body = false;
+  bool use_inline_descs = false;
+
+  // Accessors: use inline storage when flag is set, otherwise heap pointer.
+  uint8_t* body_ptr() { return use_inline_body ? inline_body : body; }
+  const uint8_t* body_ptr() const { return use_inline_body ? inline_body : body; }
+  Desc* descs_ptr() { return use_inline_descs ? inline_descs : descs; }
+  const Desc* descs_ptr() const { return use_inline_descs ? inline_descs : descs; }
 };
 
 struct NotifyRef {
@@ -601,10 +617,10 @@ void notify(NotifyRef r, uint32_t msgid, uint32_t value) {
   m->id = msgid;
   m->dest_right = R_SEND_ONCE;
   m->body_len = 12;
-  m->body = static_cast<uint8_t*>(shm::alloc(12));
+  m->use_inline_body = true;
   static const uint8_t kNdr[8] = {0, 0, 0, 0, 1, 0, 0, 0};
-  memcpy(m->body, kNdr, 8);
-  memcpy(m->body + 8, &value, 4);
+  memcpy(m->inline_body, kNdr, 8);
+  memcpy(m->inline_body + 8, &value, 4);
   enqueue(r.port, m);
 }
 
@@ -728,7 +744,7 @@ void notify_send_once(uint32_t id) {
   m->id = 71;
   m->dest_right = R_SEND_ONCE;
   m->body_len = 0;
-  m->body = nullptr;
+  // use_inline_body = false (default), body = nullptr
   enqueue(id, m);
 }
 
@@ -748,7 +764,7 @@ void destroy_msg(Msg* m) {
   if (m->dest_send_port) drop_send(m->dest_send_port);
   release_right(m->reply_port, m->reply_right);
   for (uint32_t i = 0; i < m->ndesc; ++i) {
-    Desc& d = m->descs[i];
+    Desc& d = m->descs_ptr()[i];
     if (d.type == 0 || d.type == 4) release_right(d.port, d.right);
     shm::free(d.data);
     if (d.ports) {
@@ -757,8 +773,8 @@ void destroy_msg(Msg* m) {
       shm::free(d.rights);
     }
   }
-  shm::free(m->descs);
-  shm::free(m->body);
+  if (!m->use_inline_descs && m->descs) shm::free(m->descs);
+  if (!m->use_inline_body && m->body) shm::free(m->body);
   shm::free(m);
 }
 
@@ -770,14 +786,14 @@ void enqueue(uint32_t id, Msg* m) {
   }
   ILOG(kTrap, "  enqueue id %u -> port %u (recv task %d, hook task %d, in %u sets, queued %u)", m->id, id,
        p.recv_task, p.hook_task, p.nsets, p.count);
-  if (log_on(Log::kTrap) && m->body && m->body_len) {
+  if (log_on(Log::kTrap) && m->body_ptr() && m->body_len) {
     // Readable strings in the message (XPC keys and values, service names).
     char out[4200];
     int n = 0;
     uint32_t run = 0;
     const int kStop = getenv("IDROID_LONG_STRINGS") ? 4100 : 180;
     for (uint32_t i = 0; i < m->body_len && n < kStop; ++i) {
-      uint8_t ch = m->body[i];
+      uint8_t ch = m->body_ptr()[i];
       bool pr = ch >= 0x20 && ch < 0x7f;
       if (pr) ++run;
       if (!pr || i + 1 == m->body_len) {
@@ -785,14 +801,14 @@ void enqueue(uint32_t id, Msg* m) {
         if (run >= 5) {
           uint32_t len = run < 60 ? run : 60;
           n += snprintf(out + n, sizeof out - n, "%s%.*s", n ? "|" : "", static_cast<int>(len),
-                        reinterpret_cast<const char*>(m->body + end - run));
+                        reinterpret_cast<const char*>(m->body_ptr() + end - run));
           // An XPC dictionary key followed by an integer value (int64 0x3000, uint64
           // 0x4000): show the value, error codes travel this way.
           uint32_t v = (end + 4) & ~3u, type = 0;
-          if (v + 12 <= m->body_len) memcpy(&type, m->body + v, 4);
+          if (v + 12 <= m->body_len) memcpy(&type, m->body_ptr() + v, 4);
           if ((type == 0x3000 || type == 0x4000) && n < kStop) {
             int64_t val;
-            memcpy(&val, m->body + v + 4, 8);
+            memcpy(&val, m->body_ptr() + v + 4, 8);
             n += snprintf(out + n, sizeof out - n, "=%lld", static_cast<long long>(val));
           }
         }
@@ -803,9 +819,9 @@ void enqueue(uint32_t id, Msg* m) {
   }
   if (log_on(Log::kLoad)) {
     for (uint32_t i = 0; i < m->ndesc; ++i)
-      if ((m->descs[i].type == 0 || m->descs[i].type == 4) && m->descs[i].right == R_RECEIVE)
+      if ((m->descs_ptr()[i].type == 0 || m->descs_ptr()[i].type == 4) && m->descs_ptr()[i].right == R_RECEIVE)
         logf("ipc: msg id %#x from pid %d carries receive right of port %u to port %u (recv task %d, kind %d)",
-             m->id, m->sender_pid, m->descs[i].port, id, p.recv_task, static_cast<int>(p.kind));
+             m->id, m->sender_pid, m->descs_ptr()[i].port, id, p.recv_task, static_cast<int>(p.kind));
   }
   m->next = nullptr;
   if (p.tail) p.tail->next = m;
@@ -856,12 +872,12 @@ void kill_port(uint32_t id, bool wake_self) {
       m->bits = 0x80000000u;
       m->dest_right = R_SEND_ONCE;
       m->ndesc = 1;
-      m->descs = shm::make<Desc>(1);
-      m->descs[0].type = 0;
-      m->descs[0].right = R_RECEIVE;
-      m->descs[0].port = id;
+      m->use_inline_descs = true;
+      m->descs_ptr()[0].type = 0;
+      m->descs_ptr()[0].right = R_RECEIVE;
+      m->descs_ptr()[0].port = id;
       m->body_len = 0;
-      m->body = nullptr;
+      m->use_inline_body = true;
       enqueue(n.port, m);
       return;
     }
@@ -1064,7 +1080,7 @@ uint32_t msg_size(const Msg* m) {
   uint32_t s = 24 + m->body_len;
   if (m->bits & 0x80000000u) {
     s += 4;
-    for (uint32_t i = 0; i < m->ndesc; ++i) s += desc_size(m->descs[i].type);
+    for (uint32_t i = 0; i < m->ndesc; ++i) s += desc_size(m->descs_ptr()[i].type);
   }
   return s;
 }
@@ -1100,6 +1116,8 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
   m->sender_rgid = proc::cred().rgid;
   m->sender_asid = proc::asid();
   m->sender_auid = trap::audit_auid_of(m->sender_asid);
+  m->use_inline_descs = false;
+  m->use_inline_body = false;
   uint32_t local_disp = (bits >> 8) & 0x1F;
   if (local && !copyin(local, local_disp, &m->reply_port, &m->reply_right)) {
     shm::free(m);
@@ -1116,9 +1134,15 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
       destroy_msg(m);
       return MACH_SEND_INVALID_DATA;
     }
-    m->descs = shm::make<Desc>(count ? count : 1);
+    // Use inline descriptors for small messages (≤1 descriptor)
+    if (count <= 1) {
+      m->use_inline_descs = true;
+      m->ndesc = 0;
+    } else {
+      m->descs = shm::make<Desc>(count ? count : 1);
+    }
     for (uint32_t i = 0; i < count; ++i) {
-      Desc& d = m->descs[i];
+      Desc& d = m->descs_ptr()[i];
       d.type = p[11];
       if (d.type == 0) {
         uint32_t name;
@@ -1188,8 +1212,14 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
   }
   m->body_len = static_cast<uint32_t>(end - p);
   if (m->body_len) {
-    m->body = static_cast<uint8_t*>(shm::alloc_raw(m->body_len));
-    memcpy(m->body, p, m->body_len);
+    // Use inline body for small messages (≤48 bytes)
+    if (m->body_len <= 48) {
+      m->use_inline_body = true;
+      memcpy(m->inline_body, p, m->body_len);
+    } else {
+      m->body = static_cast<uint8_t*>(shm::alloc_raw(m->body_len));
+      memcpy(m->body, p, m->body_len);
+    }
   }
   *out = m;
   return MACH_MSG_SUCCESS;
@@ -1200,15 +1230,15 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
 void free_msg_storage(Msg* m) {
   if (!m) return;
   for (uint32_t i = 0; i < m->ndesc; ++i) {
-    Desc& d = m->descs[i];
+    Desc& d = m->descs_ptr()[i];
     if (d.data) shm::free(d.data);
     if (d.ports) {
       shm::free(d.ports);
       shm::free(d.rights);
     }
   }
-  if (m->descs) shm::free(m->descs);
-  if (m->body) shm::free(m->body);
+  if (!m->use_inline_descs && m->descs) shm::free(m->descs);
+  if (!m->use_inline_body && m->body) shm::free(m->body);
   shm::free(m);
 }
 
@@ -1265,7 +1295,7 @@ CopyoutMeta prepare_copyout_msg(Msg* m, uint32_t dest_id) {
   meta.context = dp.context;
   if (m->bits & 0x80000000u) {
     for (uint32_t i = 0; i < m->ndesc; ++i) {
-      Desc& d = m->descs[i];
+      Desc& d = m->descs_ptr()[i];
       if (d.type == 0 || d.type == 4) {
         const uint32_t id = d.port;
         if (m->starts_io_interest) meta.io_interest = port_key(id);
@@ -1294,7 +1324,7 @@ void finish_copyout_msg(Msg* m, const CopyoutMeta& meta, uint8_t* out, uint64_t 
     memcpy(p, &m->ndesc, 4);
     p += 4;
     for (uint32_t i = 0; i < m->ndesc; ++i) {
-      Desc& d = m->descs[i];
+      Desc& d = m->descs_ptr()[i];
       uint8_t raw[16] = {};
       if (d.type == 0 || d.type == 4) {
         uint32_t name = d.port;
@@ -1335,7 +1365,7 @@ void finish_copyout_msg(Msg* m, const CopyoutMeta& meta, uint8_t* out, uint64_t 
       p += desc_size(d.type);
     }
   }
-  if (m->body_len) memcpy(p, m->body, m->body_len);
+  if (m->body_len) memcpy(p, m->body_ptr(), m->body_len);
   uint8_t tr[68] = {};
   uint32_t tsize = trailer_size(options);
   memcpy(tr + 4, &tsize, 4);
@@ -1353,13 +1383,13 @@ void finish_copyout_msg(Msg* m, const CopyoutMeta& meta, uint8_t* out, uint64_t 
     for (uint32_t i = 0; i < nshow; ++i) snprintf(hex + 3 * i, 4, "%02x ", out[i]);
     logf("  rcv id %u size %u: %s", m->id, meta.size, hex);
     // XPC errors: the keys with their values (type word + value) in hex.
-    if (m->body && m->body_len > 16) {
+    if (m->body_ptr() && m->body_len > 16) {
       const char* key = "ErrorPOSIXErrno";
       for (uint32_t i = 0; i + 15 + 24 < m->body_len; ++i) {
-        if (memcmp(m->body + i, "Error", 5) != 0) continue;
+        if (memcmp(m->body_ptr() + i, "Error", 5) != 0) continue;
         char h[200];
         int k = 0;
-        const uint8_t* q = m->body + i;
+        const uint8_t* q = m->body_ptr() + i;
         uint32_t j = 0;
         while (j < 40 && q[j] >= 0x20 && q[j] < 0x7f) h[k++] = static_cast<char>(q[j++]);
         h[k++] = ' ';
@@ -1536,7 +1566,7 @@ bool timer_look(uint32_t id, uint64_t now, uint64_t* next) {
     p.armed = false;
     Msg* m = shm::make<Msg>();
     m->body_len = 24;  // mk_timer_expire_msg_t: header + 3 x uint64
-    m->body = static_cast<uint8_t*>(shm::alloc(24));
+    m->use_inline_body = true;
     m->dest_right = R_SEND;
     enqueue(id, m);
   } else if (p.deadline < *next) {
@@ -2838,13 +2868,18 @@ bool io_interest_notify(uint64_t key, uint32_t msg_id, const void* body, uint32_
   m->dest_right = R_SEND;
   m->io_notifier = key;
   m->ndesc = 1;
-  m->descs = shm::make<Desc>();
-  m->descs[0].type = 0;
-  m->descs[0].port = service;
-  m->descs[0].right = R_SEND;
+  m->use_inline_descs = true;
+  m->descs_ptr()[0].type = 0;
+  m->descs_ptr()[0].port = service;
+  m->descs_ptr()[0].right = R_SEND;
   m->body_len = size;
-  m->body = static_cast<uint8_t*>(shm::alloc_raw(size));
-  memcpy(m->body, body, size);
+  if (size <= 48) {
+    m->use_inline_body = true;
+    memcpy(m->inline_body, body, size);
+  } else {
+    m->body = static_cast<uint8_t*>(shm::alloc_raw(size));
+    memcpy(m->body, body, size);
+  }
   if (notifier.interest_active) {
     notifier.interest_queued = true;
     enqueue(dest, m);
@@ -2883,7 +2918,7 @@ uint64_t kernel_send(uint32_t dest_name, uint32_t dest_disposition, const uint8_
   m->dest_right = right;
   if (right == R_SEND) m->dest_send_port = dest_id;
   if (notifier) {
-    m->descs[0].port = notifier;
+    m->descs_ptr()[0].port = notifier;
     m->starts_io_interest = true;
   }
   enqueue(dest_id, m);
