@@ -93,6 +93,10 @@ jobs:
           key: android-sdk-${{ runner.os }}-${{ hashFiles('scripts/build*.sh') }}
           restore-keys: android-sdk-${{ runner.os }}-
 
+      - name: Setup GPU sources (reims-vgpu, metal2vulkan)
+        run: |
+          scripts/gpu-sources.sh
+
       - name: Determine version
         id: version
         run: |
