@@ -52,12 +52,13 @@ jobs:
         with:
           go-version: '1.22'
 
-      - name: Setup Rust (nightly for GPU profile-rustflags)
+      - name: Setup Rust (latest nightly for GPU profile_rustflags)
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: nightly
           target: aarch64-linux-android
           components: rust-src
+          profile: minimal
 
       - name: Set nightly as default
         run: rustup default nightly
