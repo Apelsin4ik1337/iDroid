@@ -132,11 +132,14 @@ jobs:
         run: |
           scripts/build-fwprep.sh android
 
+      - name: Enable Cargo unstable feature profile-rustflags
+        run: |
+          # The reims-vgpu/.cargo/config.toml uses profile.rustflags which needs this unstable feature
+          echo "CARGO_UNSTABLE_FEATURES=profile-rustflags" >> $GITHUB_ENV
+
       - name: Build GPU host library (reims-vgpu)
         run: |
           scripts/build-gpu.sh lib
-        env:
-          RUSTUP_TOOLCHAIN: stable
 
       - name: Build JNI display libs
         run: |
