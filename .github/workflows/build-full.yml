@@ -110,8 +110,13 @@ jobs:
           # Remove the [unstable] section to avoid the error.
           CONFIG=work/src/reims-vgpu/.cargo/config.toml
           if [ -f "$CONFIG" ]; then
-            awk '!/^\[unstable\]/ && !/profile-rustflags = true/' "$CONFIG" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
-            echo "Fixed $CONFIG"
+            echo "Original config:"
+            cat "$CONFIG"
+            # Remove [unstable] section and the profile-rustflags line
+            sed -i '/^\[unstable\]/,/^\[/ { /^\[unstable\]/d; /profile-rustflags = true/d; }' "$CONFIG"
+            # Also remove any remaining profile-rustflags lines
+            sed -i '/profile-rustflags = true/d' "$CONFIG"
+            echo "Fixed config:"
             cat "$CONFIG"
           fi
 
