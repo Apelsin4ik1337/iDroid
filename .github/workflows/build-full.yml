@@ -105,13 +105,22 @@ jobs:
 
       - name: Fix reims-vgpu Cargo config (remove unstable profile-rustflags, now stable)
         run: |
+          echo "=== Fixing reims-vgpu Cargo config ==="
           CONFIG=work/src/reims-vgpu/.cargo/config.toml
+          echo "Config path: $CONFIG"
+          echo "File exists: $(test -f "$CONFIG" && echo yes || echo no)"
           if [ -f "$CONFIG" ]; then
             echo "Original config:"
             cat "$CONFIG"
             printf 'import re\nimport sys\npath = sys.argv[1]\nwith open(path, "r") as f:\n    content = f.read()\ncontent = re.sub(r"\\[unstable\\][^\\[]*", "", content)\ncontent = re.sub(r"profile-rustflags\\s*=\\s*true\\s*\\n", "", content)\ncontent = re.sub(r"\\n{3,}", "\\n\\n", content)\nwith open(path, "w") as f:\n    f.write(content)\nprint("Fixed config:")\nprint(content)\n' > /tmp/fix_config.py
             python3 /tmp/fix_config.py "$CONFIG"
+            echo "After fix:"
+            cat "$CONFIG"
+          else
+            echo "Config file not found!"
+            ls -la work/src/reims-vgpu/.cargo/ 2>/dev/null || echo "No .cargo dir"
           fi
+          echo "=== Done fixing ==="
 
       - name: Determine version
         id: version
