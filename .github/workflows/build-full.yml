@@ -52,12 +52,14 @@ jobs:
         with:
           go-version: '1.22'
 
-      - name: Install and update to latest nightly Rust
+      - name: Setup Rust (dtolnay action for latest nightly)
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          target: aarch64-linux-android
+          components: rust-src
+
+      - name: Enable profile_rustflags and verify
         run: |
-          rustup toolchain install nightly --profile minimal --component rust-src
-          rustup update nightly
-          rustup target add aarch64-linux-android --toolchain nightly
-          rustup default nightly
           rustc --version
           cargo --version
           echo "CARGO_UNSTABLE_FEATURES=profile_rustflags" >> $GITHUB_ENV
