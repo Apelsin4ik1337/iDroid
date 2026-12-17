@@ -52,16 +52,11 @@ jobs:
         with:
           go-version: '1.22'
 
-      - name: Setup Rust (latest nightly for GPU profile_rustflags)
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: nightly
-          target: aarch64-linux-android
-          components: rust-src
-          override: true
-
-      - name: Verify Rust version and enable profile_rustflags
+      - name: Install latest nightly Rust manually
         run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          rustup target add aarch64-linux-android --toolchain nightly
+          rustup default nightly
           rustc --version
           cargo --version
           echo "CARGO_UNSTABLE_FEATURES=profile_rustflags" >> $GITHUB_ENV
