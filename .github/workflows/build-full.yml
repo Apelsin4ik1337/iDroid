@@ -105,32 +105,22 @@ jobs:
 
       - name: Fix reims-vgpu Cargo config (remove unstable profile-rustflags, now stable)
         run: |
-          # The pinned reims-vgpu has [unstable] profile-rustflags = true which requires
-          # -Zfeatures=profile_rustflags, but this feature is stable since Rust 1.79.
-          # Remove the [unstable] section to avoid the error.
           CONFIG=work/src/reims-vgpu/.cargo/config.toml
           if [ -f "$CONFIG" ]; then
             echo "Original config:"
             cat "$CONFIG"
-            # Use Python to properly remove the [unstable] section
-            python3 << 'PYEOF'
+            python3 -c "
 import re
-with open("work/src/reims-vgpu/.cargo/config.toml", "r") as f:
+with open('$CONFIG', 'r') as f:
     content = f.read()
-
-# Remove [unstable] section entirely
 content = re.sub(r'\[unstable\][^\[]*', '', content)
-# Remove any remaining profile-rustflags lines
 content = re.sub(r'profile-rustflags\s*=\s*true\s*\n', '', content)
-# Clean up extra blank lines
 content = re.sub(r'\n{3,}', '\n\n', content)
-
-with open("work/src/reims-vgpu/.cargo/config.toml", "w") as f:
+with open('$CONFIG', 'w') as f:
     f.write(content)
-
-print("Fixed config:")
+print('Fixed config:')
 print(content)
-PYEOF
+"
           fi
 
       - name: Determine version
