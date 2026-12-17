@@ -109,18 +109,21 @@ jobs:
           if [ -f "$CONFIG" ]; then
             echo "Original config:"
             cat "$CONFIG"
-            python3 -c "
+            cat > /tmp/fix_config.py << 'PYEOF'
 import re
-with open('$CONFIG', 'r') as f:
+import sys
+path = sys.argv[1]
+with open(path, 'r') as f:
     content = f.read()
 content = re.sub(r'\[unstable\][^\[]*', '', content)
 content = re.sub(r'profile-rustflags\s*=\s*true\s*\n', '', content)
 content = re.sub(r'\n{3,}', '\n\n', content)
-with open('$CONFIG', 'w') as f:
+with open(path, 'w') as f:
     f.write(content)
 print('Fixed config:')
 print(content)
-"
+PYEOF
+            python3 /tmp/fix_config.py "$CONFIG"
           fi
 
       - name: Determine version
