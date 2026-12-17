@@ -58,11 +58,10 @@ jobs:
           target: aarch64-linux-android
           components: rust-src
 
-      - name: Enable profile_rustflags and verify
+      - name: Verify Rust version
         run: |
           rustc --version
           cargo --version
-          echo "CARGO_UNSTABLE_FEATURES=profile_rustflags" >> $GITHUB_ENV
 
       - name: Install system dependencies
         run: |
