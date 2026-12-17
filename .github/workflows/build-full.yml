@@ -109,20 +109,7 @@ jobs:
           if [ -f "$CONFIG" ]; then
             echo "Original config:"
             cat "$CONFIG"
-            cat > /tmp/fix_config.py << 'PYEOF'
-import re
-import sys
-path = sys.argv[1]
-with open(path, 'r') as f:
-    content = f.read()
-content = re.sub(r'\[unstable\][^\[]*', '', content)
-content = re.sub(r'profile-rustflags\s*=\s*true\s*\n', '', content)
-content = re.sub(r'\n{3,}', '\n\n', content)
-with open(path, 'w') as f:
-    f.write(content)
-print('Fixed config:')
-print(content)
-PYEOF
+            printf 'import re\nimport sys\npath = sys.argv[1]\nwith open(path, "r") as f:\n    content = f.read()\ncontent = re.sub(r"\\[unstable\\][^\\[]*", "", content)\ncontent = re.sub(r"profile-rustflags\\s*=\\s*true\\s*\\n", "", content)\ncontent = re.sub(r"\\n{3,}", "\\n\\n", content)\nwith open(path, "w") as f:\n    f.write(content)\nprint("Fixed config:")\nprint(content)\n' > /tmp/fix_config.py
             python3 /tmp/fix_config.py "$CONFIG"
           fi
 
