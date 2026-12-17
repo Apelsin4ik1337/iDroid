@@ -104,6 +104,18 @@ jobs:
         run: |
           scripts/gpu-sources.sh
 
+      - name: Fix reims-vgpu Cargo config (remove unstable profile-rustflags, now stable)
+        run: |
+          # The pinned reims-vgpu has [unstable] profile-rustflags = true which requires
+          # -Zfeatures=profile_rustflags, but this feature is stable since Rust 1.79.
+          # Remove the [unstable] section to avoid the error.
+          CONFIG=work/src/reims-vgpu/.cargo/config.toml
+          if [ -f "$CONFIG" ]; then
+            awk '!/^\[unstable\]/ && !/profile-rustflags = true/' "$CONFIG" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
+            echo "Fixed $CONFIG"
+            cat "$CONFIG"
+          fi
+
       - name: Determine version
         id: version
         run: |
@@ -133,12 +145,6 @@ jobs:
       - name: Build fwprep (Android)
         run: |
           scripts/build-fwprep.sh android
-
-      - name: Enable Cargo unstable feature profile_rustflags
-        run: |
-          # The reims-vgpu/.cargo/config.toml uses profile.rustflags which needs this unstable feature
-          # Feature name uses underscore in -Zfeatures flag
-          echo "CARGO_UNSTABLE_FEATURES=profile_rustflags" >> $GITHUB_ENV
 
       - name: Build GPU host library (reims-vgpu)
         run: |
